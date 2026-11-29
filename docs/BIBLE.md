@@ -200,7 +200,7 @@ From `ghost_lobby.cpp` and `docs/engine/modding-host-api.md`:
 | Mission passes | 19 | progression | One per mission, bonus missions included |
 | Ships | 9 | progression | X-wing, Y-wing, A-wing, V-wing, Snowspeeder, Falcon, TIE Interceptor, T-16, Naboo N-1 |
 | Upgrades | 8 | useful | One per upgrade bit, not progressive |
-| Replenishing Secondaries | 1 | useful | +1 secondary every 15 s of mission time, up to the craft's max |
+| Self-Replenishing Secondary Ammo Upgrade | 1 | useful | +1 secondary every 15 s of mission time, up to the craft's max |
 | Medal Leniency | 19 | filler | One per mission: that mission's medal requirements a third easier. Placed first when filler slots are filled, as many as fit |
 | Filler | rest | filler | Only applied during an active mission |
 | Traps | 0 | | None |
@@ -266,7 +266,7 @@ the craft health field **[SPIKE S8]**; drop it if that takes too long.
 ### 4.3 Item / location budget
 
 Worst case for items: one starting mission and one starting ship:
-18 passes + 8 ships + 8 upgrades + Replenishing Secondaries = **35** non-filler items.
+18 passes + 8 ships + 8 upgrades + Self-Replenishing Secondary Ammo Upgrade = **35** non-filler items.
 
 | Settings | Locations | Spare for filler |
 | --- | ---: | ---: |
@@ -590,7 +590,7 @@ Base `640000` (`64` for RS64; AP IDs only need to be unique within a game).
 | 1–19 | Mission passes, `n = level + 1` |
 | 101–109 | Ships, `n = 101 + craft id` |
 | 201–208 | Upgrades, `n = 201 + bit index − 9` |
-| 251+ | Other useful items (251 Replenishing Secondaries) |
+| 251+ | Other useful items (251 Self-Replenishing Secondary Ammo Upgrade) |
 | 301+ | Filler (304 Temporary Invincibility) |
 | 400–418 | Medal Leniency, `n = 400 + level` |
 
@@ -740,6 +740,7 @@ Refill apply as soon as they arrive in a mission (wasted at full hull or ammo, b
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | Replenishing Secondaries renamed "Self-Replenishing Secondary Ammo Upgrade" (same item ID 640251, so existing seeds keep working). World 1.0.2. |
 | 2026-11-29 | Messages outside missions now show on the mission select and hangar status line (the extra font slot), one at a time for 3 s, before the lock reason; a lock still blocks the confirm. Subtitles a mission didn't get to carry over to the menus. Messages are shorter for the 39-character line: "Found X" (own world), "X from P", "X to P" (found for another player), the starting items' bare names; the server's duplicate "found their" line is dropped. |
 | 2026-11-29 | Item messages never showed in play: they're subtitles (the recomp's `message` action), and a new pilot has subtitles off (DISABLE_SUBTITLES, bit 4 of gGameSettings+0x10, set in both probe dumps; tickSpeechSubsystem skips setActiveVoiceLine while it's set). The client clears that bit while one of its messages is due and restores the player's setting afterwards and at mission end. |
 | 2026-11-29 | The 1.0.1 credits fix didn't work in play: mainGameLoop (disassembled from a probe RAM dump) decides from gMissionState, not the account. After the debrief it plays the ending cinematic and the credits when the level was Calamari and `gMissionState+0x1F` (session progress, loaded from the account's current_level) was under 16, or when `gMissionState+0x25` is set: the debrief sets it when it newly earns the campaign's all-bronze/silver/gold unlock, which the client's clearing of those bits would make happen after every mission. The client now clears +0x25 every frame and, with goal missions, keeps +0x1F at 16 or more. Client 1.0.2. |

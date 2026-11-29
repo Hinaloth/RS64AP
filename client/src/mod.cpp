@@ -167,7 +167,7 @@ std::string item_name(int64_t id) {
     for (int i = 0; i < d::kShipCount; ++i) if (d::ship_item(i) == id) return d::kShipNames[i];
     for (int i = 0; i < d::kUpgradeCount; ++i) if (d::upgrade_item(9 + i) == id) return d::kUpgradeNames[i];
     for (const auto& f : d::kFiller) if (d::filler_item(f.index) == id) return f.name;
-    if (id == d::extra_item(d::kExtraReplenishingSecondaries)) return "Replenishing Secondaries";
+    if (id == d::extra_item(d::kExtraReplenishingSecondaries)) return "Self-Replenishing Secondary Ammo Upgrade";
     for (int i = 0; i < d::kMissionCount; ++i)
         if (d::leniency_item(i) == id) return std::string(d::kMissionNames[i]) + " Medal Leniency";
     return "Unknown item";

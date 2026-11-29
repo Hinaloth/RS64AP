@@ -2,7 +2,7 @@
 from typing import Any
 
 GAME: str = 'Star Wars Rogue Squadron'
-WORLD_VERSION: str = '1.0.1'
+WORLD_VERSION: str = '1.0.2'
 ID_BASE: int = 640000
 VERIFIED: dict[str, bool] = {'allowed_ships': True, 'pickups': True, 'objectives': True, 'objective_counts': True}
 MAX_OBJECTIVES: int = 10
@@ -60,7 +60,7 @@ FILLER: list[dict[str, Any]] = [
 ]
 
 EXTRAS: list[dict[str, Any]] = [
-    {'index': 1, 'name': 'Replenishing Secondaries', 'effect': 'regen_secondary', 'classification': 'useful'},
+    {'index': 1, 'name': 'Self-Replenishing Secondary Ammo Upgrade', 'effect': 'regen_secondary', 'classification': 'useful'},
 ]
 
 LENIENCY: list[str] = ['Ambush at Mos Eisley Medal Leniency', 'Rendezvous on Barkhesh Medal Leniency', 'The Search for the Nonnah Medal Leniency', 'Defection at Corellia Medal Leniency', 'Liberation of Gerrard V Medal Leniency', 'The Jade Moon Medal Leniency', 'Imperial Construction Yards Medal Leniency', 'Assault on Kile II Medal Leniency', 'Rescue on Kessel Medal Leniency', 'Prisons of Kessel Medal Leniency', 'Battle Above Taloraan Medal Leniency', 'Escape from Fest Medal Leniency', 'Blockade on Chandrila Medal Leniency', 'Raid on Sullust Medal Leniency', "Moff Seerdon's Revenge Medal Leniency", 'The Battle of Calamari Medal Leniency', "Beggar's Canyon Medal Leniency", 'The Death Star Trench Run Medal Leniency', 'The Battle of Hoth Medal Leniency']
@@ -106,7 +106,7 @@ ITEM_IDS: dict[str, int] = {
     'Secondary Refill': 640302,
     'Hull Repair': 640303,
     'Temporary Invincibility': 640304,
-    'Replenishing Secondaries': 640251,
+    'Self-Replenishing Secondary Ammo Upgrade': 640251,
     'Ambush at Mos Eisley Medal Leniency': 640400,
     'Rendezvous on Barkhesh Medal Leniency': 640401,
     'The Search for the Nonnah Medal Leniency': 640402,

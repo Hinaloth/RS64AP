@@ -36,7 +36,7 @@ Star Wars Rogue Squadron:
   death_link: true
   death_link_trigger: game_over
   start_inventory:
-    Replenishing Secondaries: 1
+    Self-Replenishing Secondary Ammo Upgrade: 1
     Temporary Invincibility: 1
     TIE Interceptor: 1
 """ + "".join(f"    {m} Medal Leniency: 1\n" for m in (

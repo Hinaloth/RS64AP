@@ -58,7 +58,7 @@ Canyon (T-16).
   under your ship logic (with `default_only`: the Millennium Falcon, TIE Interceptor and Naboo N-1), which are
   marked as Useful.
 - "Upgrades" give you one of the upgrades of the game. These items are marked as Useful. To note: this
-  AP introduces a new upgrade, the "Replenishing Secondaries", which allows you to regain a secondary ammo every 15
+  AP introduces a new upgrade, the "Self-Replenishing Secondary Ammo Upgrade", which allows you to regain a secondary ammo every 15
   seconds.
 - "Medal Leniency" is another new item, a filler, one per mission, that makes the named mission's medal requirements
   easier to meet. The time limit is extended by ×1.5; kills, accuracy and friendlies needed are reduced by ×⅔.
