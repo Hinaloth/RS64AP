@@ -26,6 +26,7 @@
 //   win_key          level                                        (End was pressed in a mission: success requested)
 //   credits          start|dump|end seconds file                  (the end credits: menu overlay screen 8)
 //
+// After 5 s of flying it writes mission_dump.bin once, the same way.
 // After 3 s on the main menu, the probe writes menu_dump.bin once: RDRAM 0x80000000-0x80140000 (code included).
 // While the credits run, the probe writes two memory dumps beside the log (credits_start.bin and credits_10s.bin):
 // the menu overlay (0x800A0000-0x800D8000) and the game's globals (0x80100000-0x80140000), as big-endian words.
@@ -88,6 +89,9 @@ constexpr uint32_t kCreditsScreen = 8;
 std::string g_dir;
 bool g_in_credits = false;
 bool g_menu_dumped = false;
+bool g_mission_dumped = false;
+std::chrono::steady_clock::time_point g_mission_at;
+bool g_in_mission_state = false;
 std::chrono::steady_clock::time_point g_main_menu_at;
 bool g_in_main_menu = false;
 int g_credits_dumps = 0;
@@ -198,6 +202,14 @@ int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
     if (main_menu && !g_menu_dumped && now - g_main_menu_at >= std::chrono::seconds(3)) {
         dump_all(rdram, "menu_dump.bin");
         g_menu_dumped = true;
+    }
+    // Once per run, after 5 s of flying (mission overlay loaded): the same dump, for the mission-side code.
+    const bool flying = overlay == 0 && std::strcmp(state_name(), "mission") == 0;
+    if (flying && !g_in_mission_state) g_mission_at = now;
+    g_in_mission_state = flying;
+    if (flying && !g_mission_dumped && now - g_mission_at >= std::chrono::seconds(5)) {
+        dump_all(rdram, "mission_dump.bin");
+        g_mission_dumped = true;
     }
     const bool credits = overlay == 1 && screen == kCreditsScreen;
     if (credits && !g_in_credits) {
