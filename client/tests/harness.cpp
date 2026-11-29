@@ -43,6 +43,7 @@ std::map<std::string, std::pair<rs64_condition_fn, void*>> g_conditions;
 std::map<std::string, int> g_flags;
 std::map<std::string, std::string> g_config;
 std::vector<std::string> g_rule_lines;
+std::vector<std::string> g_status_lines;
 std::string g_data_dir;
 int g_save_slot = -1;
 uint32_t g_alloc = 0x80700000u;
@@ -63,6 +64,15 @@ int get_flag(const char* n) { auto it = g_flags.find(n); return it == g_flags.en
 uint32_t call(uint8_t*, void*, uint32_t vram, const uint32_t* args, uint32_t, const uint32_t*, uint32_t, float, float, float*) {
     if (vram == a::kFnCraftMaskConsiderUnlocks || vram == a::kFnCraftMaskIgnoreUnlocks) return g_craft_mask;
     if (vram == a::kFnApplyPlayerCraftDamage) g_damage_calls.push_back(args[1]);
+    if (vram == a::kFnSetFontTextSlot) {  // the menu status line: keep its text
+        std::string t;
+        for (uint32_t at = args[1]; at && t.size() < 64; ++at) {
+            const char c = (char)RAM[(at - 0x80000000u) ^ 3];
+            if (!c) break;
+            t += c;
+        }
+        g_status_lines.push_back(t);
+    }
     return 0;
 }
 uint32_t alloc(uint8_t*, uint32_t size) { const uint32_t r = g_alloc; g_alloc += (size + 15u) & ~15u; return r; }
@@ -214,6 +224,14 @@ int main(int argc, char** argv) {
     ww(RAM, a::kMsUnlocked, 0x1u);
     fire(RS64_HOOK_MISSION_SELECT_TICK, &ms);
     expect((rw(RAM, a::kMsUnlocked) >> level) & 1u, "cursor can reach mission %d (mask 0x%X)", level, rw(RAM, a::kMsUnlocked));
+    {
+        // The start items arrived in menus: the status line shows them before the lock reasons.
+        bool fed = false;
+        for (const auto& l : g_status_lines)
+            fed = fed || (!l.empty() && l != "NO MISSION PASS" && l != "NO SHIP FOR THIS MISSION" && l != "AP OFFLINE");
+        expect(fed, "menu feed on the mission select status line (last: %s)",
+               g_status_lines.empty() ? "-" : g_status_lines.back().c_str());
+    }
     ms.r[kA2] = 0;
     wb(RAM, a::kMsCursor, (uint8_t)level);
     ww(RAM, a::kPressedWords, 0x8000u);

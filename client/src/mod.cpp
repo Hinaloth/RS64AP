@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <deque>
 #include <set>
 #include <string>
@@ -150,6 +151,10 @@ struct Session {
     uint32_t medal_buf = 0;
     uint32_t medal_saved_ptr = 0;
     std::deque<std::string> mission_messages;
+    // Messages outside missions: shown one at a time on the mission select and hangar status line.
+    std::deque<std::string> menu_feed;
+    bool feed_showing = false;
+    std::chrono::steady_clock::time_point feed_until;
     std::string last_message;
 } S;
 
@@ -192,8 +197,28 @@ void rebuild_state() {
 void message(const std::string& text) {
     const std::string t = menu_text(text, 60);
     S.last_message = t;
-    if (S.in_mission) S.mission_messages.push_back(t);
+    if (S.in_mission) {
+        S.mission_messages.push_back(t);
+    } else {
+        S.menu_feed.push_back(t);
+        while (S.menu_feed.size() > 8) S.menu_feed.pop_front();
+    }
     logf("%s", text.c_str());
+}
+
+// The status line on mission select and in the hangar: the menu feed, one message for 3 s each, before the screen's
+// own text (a lock reason still blocks the confirm either way).
+std::string status_line(const std::string& own) {
+    const auto now = std::chrono::steady_clock::now();
+    if (S.feed_showing && now >= S.feed_until) {
+        if (!S.menu_feed.empty()) S.menu_feed.pop_front();
+        S.feed_showing = false;
+    }
+    if (!S.feed_showing && !S.menu_feed.empty()) {
+        S.feed_showing = true;
+        S.feed_until = now + std::chrono::seconds(3);
+    }
+    return S.feed_showing ? S.menu_feed.front() : own;
 }
 
 // The client's messages are subtitles, which a new pilot has turned off: turn them on while one is due, then put the
@@ -412,7 +437,9 @@ void on_items(const std::vector<ReceivedItem>& items) {
         }
         S.file.items.push_back(it.item);
         if (filler_of(it.item)) S.file.filler_queue.push_back(it.item);
-        message("Received " + item_name(it.item) + " from " + it.sender);
+        // Short enough for the 39-character menu status line.
+        const std::string name = item_name(it.item);
+        message(it.sender == S.file.slot_name ? "Found " + name : it.sender == "Server" ? name : name + " from " + it.sender);
         S.dirty = true;
     }
     rebuild_state();
@@ -562,6 +589,8 @@ int on_mission_init(uint32_t, uint8_t* rdram, void*, void*) {
     S.in_mission = false;
     S.pending_complete = false;
     S.mission_messages.clear();
+    S.menu_feed.clear();  // the mission has its own subtitles from here
+    S.feed_showing = false;
     if (active()) {
         enforce_menus(rdram);
         if (owned_level(S.level)) S.last_played = S.level;
@@ -765,6 +794,10 @@ int on_result_fail(uint32_t, uint8_t*, void*, void*) {
 
 int on_mission_end(uint32_t, uint8_t* rdram, void*, void*) {
     restore_subtitles(rdram);  // back to the player's setting before the menus save it
+    // Subtitles the mission didn't get to: shown in the menus instead.
+    for (auto& m : S.mission_messages) S.menu_feed.push_back(std::move(m));
+    S.mission_messages.clear();
+    while (S.menu_feed.size() > 8) S.menu_feed.pop_front();
     if (active() && owned_level(S.level) && S.leniency[S.level]) S.leniency_pending = S.level;
     S.invincible_until = 0.0f;
     // Success either through the success request (RESULT_SUCCESS) or a result the level script wrote directly.
@@ -831,7 +864,7 @@ int on_mission_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
         const uint32_t pressed = a::kPressedWords + 4u * rb(rdram, a::kMsPort);
         ww(rdram, pressed, rw(rdram, pressed) & ~a::kButtonsConfirm);
     }
-    std::string line = why ? why : (S.connected ? "" : "AP OFFLINE");
+    const std::string line = status_line(why ? why : (S.connected ? "" : "AP OFFLINE"));
     show_status(rdram, ctx, 2, -0x7C, line, &S.ms_shown);
     return RS64_HOOK_CONTINUE;
 }
@@ -867,7 +900,8 @@ int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
         const uint32_t pressed = a::kPressedWords + 4u * rb(rdram, a::kHangarPort);
         ww(rdram, pressed, rw(rdram, pressed) & ~a::kButtonsConfirm);
     }
-    show_status(rdram, ctx, 3, -0x70, allowed ? "" : (owned_level(level) ? "NO SHIP FOR THIS MISSION" : "NO MISSION PASS"),
+    show_status(rdram, ctx, 3, -0x70,
+                status_line(allowed ? "" : (owned_level(level) ? "NO SHIP FOR THIS MISSION" : "NO MISSION PASS")),
                 &S.cs_shown);
     return RS64_HOOK_CONTINUE;
 }
