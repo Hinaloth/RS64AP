@@ -263,6 +263,12 @@ int main(int argc, char** argv) {
         return (uint32_t)dr.r[kA1];
     };
     expect(damage(5.0f) == float_bits(5.0f), "damage passes before invincibility");
+    auto subtitles = [&]() {
+        std::vector<std::string> out;
+        for (const auto& l : g_rule_lines) if (l.rfind("message ", 0) == 0) out.push_back(l);
+        return out;
+    };
+    const size_t subs_before = subtitles().size();
     g_mission_time = 40.0f;
     bool invincible = false;
     for (int i = 0; i < 400 && !invincible; ++i) {
@@ -276,6 +282,17 @@ int main(int argc, char** argv) {
     g_mission_time = 56.0f;
     frames(2, RS64_HOOK_MISSION_FRAME_NPCS);
     expect(damage(5.0f) == float_bits(5.0f), "invincibility over after 15 s");
+    // Subtitles keep coming after the first: one when the filler lands, "ended" 15 s later.
+    {
+        const auto subs = subtitles();
+        bool applied = false, ended = false;
+        for (size_t i = subs_before; i < subs.size(); ++i) {
+            applied = applied || subs[i].find("INVINCIBLE FOR 15 SECONDS") != std::string::npos;
+            ended = ended || subs[i].find("INVINCIBILITY ENDED") != std::string::npos;
+        }
+        expect(applied && ended, "in-mission subtitles keep showing (%zu new: %s)", subs.size() - subs_before,
+               subs.empty() ? "-" : subs.back().c_str());
+    }
     ww(RAM, a::kSettingsWord, rw(RAM, a::kSettingsWord) | 0x10000u);  // the pickup's own grant
     Regs pick{};
     pick.r[kS1] = 0x80600000u;

@@ -136,7 +136,7 @@ struct Session {
     uint8_t lives_seen = 0;
     float hull_seen = 0.0f;        // player 1's hull last frame: a drop to 0 is a death (DeathLink out)
     int filler_cool = 0;
-    int message_cool = 0;
+    float message_next = 0.0f;     // mission_seconds() when the next subtitle may start
     int deathlink_grace = 0;
     std::deque<std::string> deathlinks;
     float regen_next = 0.0f;       // mission_seconds() of the next +1 secondary
@@ -550,6 +550,7 @@ int on_mission_ready(uint32_t, uint8_t* rdram, void*, void*) {
     S.deathlink_grace = 0;
     S.regen_next = g_api->mission_seconds() + d::kRegenSeconds;
     S.invincible_until = 0.0f;
+    S.message_next = 0.0f;
     return RS64_HOOK_CONTINUE;
 }
 
@@ -651,14 +652,20 @@ int on_mission_frame(uint32_t, uint8_t* rdram, void* ctx, void*) {
         S.filler_cool = 30;
     }
 
-    // Messages
-    if (S.message_cool > 0) {
-        --S.message_cool;
-    } else if (!S.mission_messages.empty()) {
-        const std::string line = "message 3 " + S.mission_messages.front();
-        S.mission_messages.pop_front();
-        g_api->run_rule_line(rdram, ctx, line.c_str());
-        S.message_cool = 90;
+    // Messages: a subtitle shows for kMessageSeconds through a carrier voice line, so the next one waits on mission
+    // time (not frames, which run twice as fast with 60 FPS gameplay) until the previous one has finished.
+    constexpr int kMessageSeconds = 3;
+    if (!S.mission_messages.empty() && now >= S.message_next) {
+        const std::string line = "message " + std::to_string(kMessageSeconds) + " " + S.mission_messages.front();
+        const int ran = g_api->run_rule_line(rdram, ctx, line.c_str());
+        if (ran == 0) {
+            S.mission_messages.pop_front();
+            S.message_next = now + kMessageSeconds + 1.0f;
+        } else {
+            logf("subtitle not shown (run_rule_line %d), retrying: %s", ran, S.mission_messages.front().c_str());
+            S.message_next = now + 1.0f;
+            if (ran == -1 || ran == -3) S.mission_messages.pop_front();  // won't ever read: drop it
+        }
     }
     return RS64_HOOK_CONTINUE;
 }
