@@ -2,7 +2,7 @@
 from typing import Any
 
 GAME: str = 'Star Wars Rogue Squadron'
-WORLD_VERSION: str = '1.0.0'
+WORLD_VERSION: str = '1.0.1'
 ID_BASE: int = 640000
 VERIFIED: dict[str, bool] = {'allowed_ships': True, 'pickups': True, 'objectives': True, 'objective_counts': True}
 MAX_OBJECTIVES: int = 10
@@ -16,7 +16,7 @@ MISSIONS: list[dict[str, Any]] = [
     {'id': 5, 'name': 'The Jade Moon', 'kind': 'campaign', 'pickup': True, 'objectives': 3, 'default_ship': 'X-wing', 'replay_ships': ['A-wing', 'V-wing', 'Millennium Falcon', 'TIE Interceptor', 'Naboo N-1 Starfighter']},
     {'id': 6, 'name': 'Imperial Construction Yards', 'kind': 'campaign', 'pickup': False, 'objectives': 3, 'default_ship': 'Snowspeeder', 'replay_ships': []},
     {'id': 7, 'name': 'Assault on Kile II', 'kind': 'campaign', 'pickup': True, 'objectives': 3, 'default_ship': 'Y-wing', 'replay_ships': ['Millennium Falcon', 'TIE Interceptor', 'Naboo N-1 Starfighter']},
-    {'id': 8, 'name': 'Rescue on Kessel', 'kind': 'campaign', 'pickup': False, 'objectives': 2, 'default_ship': 'X-wing', 'replay_ships': []},
+    {'id': 8, 'name': 'Rescue on Kessel', 'kind': 'campaign', 'pickup': False, 'objectives': 2, 'default_ship': 'X-wing', 'replay_ships': ['Y-wing']},
     {'id': 9, 'name': 'Prisons of Kessel', 'kind': 'campaign', 'pickup': True, 'objectives': 2, 'default_ship': 'X-wing', 'replay_ships': ['A-wing', 'V-wing', 'Millennium Falcon', 'TIE Interceptor', 'Naboo N-1 Starfighter']},
     {'id': 10, 'name': 'Battle Above Taloraan', 'kind': 'campaign', 'pickup': True, 'objectives': 2, 'default_ship': 'A-wing', 'replay_ships': ['X-wing', 'Millennium Falcon', 'TIE Interceptor', 'Naboo N-1 Starfighter']},
     {'id': 11, 'name': 'Escape from Fest', 'kind': 'campaign', 'pickup': True, 'objectives': 4, 'default_ship': 'Snowspeeder', 'replay_ships': []},
