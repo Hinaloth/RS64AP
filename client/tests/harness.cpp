@@ -227,6 +227,10 @@ int main(int argc, char** argv) {
     fire(RS64_HOOK_CRAFT_SELECT_TICK, &ms);
     const uint32_t hangar = rw(RAM, a::kHangarAllowed);
     expect(hangar != 0 && (hangar & ~0x7Fu) == 0, "hangar mask narrowed to owned ships (0x%X)", hangar);
+    // The seed starts with the TIE (and default_only logic, where the Falcon is never needed): the TIE is reached
+    // from the Falcon's stop, so that stop opens, but the Falcon itself can't launch.
+    expect(rb(RAM, a::kHangarFalconUnlocked) == 1, "owning the TIE opens the Falcon's hangar stop");
+    expect((hangar & (1u << 5)) == 0, "the Falcon can't launch without its item (mask 0x%X)", hangar);
 
     // Fly the mission: a pickup, a stray upgrade bit that must be reverted, success.
     wb(RAM, a::kCurrentLevel, (uint8_t)level);

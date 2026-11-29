@@ -38,6 +38,7 @@ Star Wars Rogue Squadron:
   start_inventory:
     Replenishing Secondaries: 1
     Temporary Invincibility: 1
+    TIE Interceptor: 1
 """ + "".join(f"    {m} Medal Leniency: 1\n" for m in (
     "Ambush at Mos Eisley", "Rendezvous on Barkhesh", "The Search for the Nonnah", "Defection at Corellia",
     "Liberation of Gerrard V", "The Jade Moon", "Imperial Construction Yards", "Assault on Kile II",

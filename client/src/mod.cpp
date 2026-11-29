@@ -801,8 +801,10 @@ int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     const int level = S.confirmed_level >= 0 ? S.confirmed_level : rb(rdram, a::kCurrentLevel);
     if (level < 0 || level >= d::kMissionCount) return RS64_HOOK_CONTINUE;
     // The carousel stops on the Falcon and the N-1 only when their hangar unlock bytes are set; the N-1's key alone
-    // doesn't set its byte. Owned replay ships join the game's own list (the N-1 is missing from it otherwise).
-    wb(rdram, a::kHangarFalconUnlocked, (S.ships & (1u << 5)) ? 1 : 0);
+    // doesn't set its byte. The TIE is reached from the Falcon's stop, so owning either opens it (the Falcon still
+    // can't launch without its item: the allowed mask below decides that). Owned replay ships join the game's own
+    // list (the N-1 is missing from it otherwise).
+    wb(rdram, a::kHangarFalconUnlocked, (S.ships & ((1u << 5) | (1u << 6))) ? 1 : 0);
     wb(rdram, a::kHangarNabooUnlocked, (S.ships & (1u << 8)) ? 1 : 0);
     const uint32_t want = logic_ships(level) & S.ships;
     const uint32_t offered = rw(rdram, a::kHangarAllowed) | want;
