@@ -18,9 +18,19 @@
 //   mission_init     level lives                                  (also fires when a crash restarts the mission)
 //   hull_zero        level lives t                                (player 1's hull reached 0)
 //   lives            level lives was t                            (lives changed during the mission)
+//   front_end        overlay_state menu_state level result        (mainGameLoop is starting the front end)
+//   state            id was                                       (the recomp's classified game state changed)
+//   screen           overlay screen state                         (the loaded overlay or the menu screen id changed)
+//   alive            frames menu_frames pad_reads state           (every ~5 s of wall time: which callbacks still run)
+//   transition       mode                                         (a mission transition mode was requested)
+//   win_key          level                                        (End was pressed in a mission: success requested)
+//
+// Test key: End during a mission requests mission success, to reach a mission's ending without flying it.
 
 #include <cstdarg>
+#include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <string>
 
@@ -60,6 +70,15 @@ int g_hangar_logged = -1;
 int g_frame = 0;
 float g_hull = 0.0f;
 uint8_t g_lives = 0;
+// Credits investigation: what runs while the end credits roll, and how the front end starts after them.
+uint32_t g_overlay = 0xFFFFFFFFu, g_screen = 0xFFFFFFFFu;
+std::string g_state;
+unsigned g_frames = 0, g_menu_frames = 0, g_pad_reads = 0;
+std::chrono::steady_clock::time_point g_alive_at;
+bool g_win_held = false;
+constexpr uint32_t kLoadedOverlay = 0x800375B0u;  // u32: 0 mission, 1 menu, 2 cinematic
+constexpr uint32_t kMenuScreen = 0x800CFF50u;     // u16: 2 menu tree, 1 SELECT LEVEL, 0 hangar, ...
+constexpr uint32_t kRequestMissionSuccess = 0x800C776Cu;
 
 #if defined(__GNUC__)
 void probe(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -104,7 +123,56 @@ void log_medals(const uint8_t* rdram, const char* where) {
     g_seen_init = true;
 }
 
+const char* state_name() {
+    const char* id = g_api->state_id ? g_api->state_id() : nullptr;
+    return id ? id : "unknown";
+}
+
+int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
+    ++g_frames;
+    const uint32_t overlay = rw(rdram, kLoadedOverlay);
+    const uint32_t screen = rw(rdram, kMenuScreen) >> 16;
+    if (overlay != g_overlay || screen != g_screen) {
+        probe("screen overlay=%u screen=0x%X state=%s", overlay, screen, state_name());
+        g_overlay = overlay;
+        g_screen = screen;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (now - g_alive_at >= std::chrono::seconds(5)) {
+        probe("alive frames=%u menu_frames=%u pad_reads=%u state=%s", g_frames, g_menu_frames, g_pad_reads,
+              state_name());
+        g_frames = g_menu_frames = g_pad_reads = 0;
+        g_alive_at = now;
+    }
+    return RS64_HOOK_CONTINUE;
+}
+
+int on_state_changed(uint32_t, uint8_t*, void*, void*) {
+    const std::string now = state_name();
+    if (now != g_state) {
+        probe("state id=%s was=%s", now.c_str(), g_state.empty() ? "-" : g_state.c_str());
+        g_state = now;
+    }
+    return RS64_HOOK_CONTINUE;
+}
+
+int on_front_end(uint32_t, uint8_t* rdram, void* ctx, void*) {
+    probe("front_end overlay_state=%u menu_state=%u level=%u result=%u", (unsigned)(uint32_t)regs(ctx)->r[kA1],
+          (unsigned)(uint32_t)regs(ctx)->r[kA2], rb(rdram, a::kCurrentLevel), rb(rdram, a::kMissionResult));
+    return RS64_HOOK_CONTINUE;
+}
+
+int on_transition(uint32_t, uint8_t*, void* ctx, void*) {
+    probe("transition mode=%u", (unsigned)(uint32_t)regs(ctx)->r[kA0]);
+    return RS64_HOOK_CONTINUE;
+}
+
+void on_pad(int port, uint16_t*, float*, float*, void*) {
+    if (port == 0) ++g_pad_reads;
+}
+
 int on_menu_frame(uint32_t, uint8_t* rdram, void*, void*) {
+    ++g_menu_frames;
     if (++g_frame % 15 == 0) log_medals(rdram, "menu");
     return RS64_HOOK_CONTINUE;
 }
@@ -134,8 +202,14 @@ int on_mission_ready(uint32_t, uint8_t* rdram, void*, void*) {
     return RS64_HOOK_CONTINUE;
 }
 
-int on_mission_frame(uint32_t, uint8_t* rdram, void*, void*) {
+int on_mission_frame(uint32_t, uint8_t* rdram, void* ctx, void*) {
     if (!g_in_mission) return RS64_HOOK_CONTINUE;
+    const bool win = g_api->key_down && g_api->key_down("End");
+    if (win && !g_win_held) {
+        probe("win_key level=%d", g_level);
+        call(rdram, ctx, kRequestMissionSuccess, 0);
+    }
+    g_win_held = win;
     const uint8_t count = rb(rdram, a::kObjectiveCount);
     const uint8_t done = rb(rdram, a::kObjectivesDone);
     const uint8_t hidden = rb(rdram, a::kObjectivesHidden);
@@ -229,6 +303,12 @@ MOD_EXPORT void rs64_mod_init(uint8_t*, void* ctx) {
     g_api->add_hook(RS64_HOOK_MISSION_SELECT_INIT, on_mission_select_init, nullptr);
     g_api->add_hook(RS64_HOOK_CRAFT_SELECT_INIT, on_craft_select_init, nullptr);
     g_api->add_hook(RS64_HOOK_CRAFT_SELECT_TICK, on_craft_select_tick, nullptr);
+    g_api->add_hook(RS64_HOOK_FRAME, on_frame, nullptr);
+    g_api->add_hook(RS64_HOOK_STATE_CHANGED, on_state_changed, nullptr);
+    g_api->add_hook(RS64_HOOK_FRONT_END, on_front_end, nullptr);
+    g_api->add_hook(RS64_HOOK_TRANSITION_REQUEST, on_transition, nullptr);
+    g_api->add_input_filter(on_pad, nullptr);
+    g_alive_at = std::chrono::steady_clock::now();
 
     probe("start host_api=%u log=%s", (unsigned)r->r[kA1], g_file ? path.c_str() : "(stderr only)");
     r->r[kV0] = 0;
