@@ -137,6 +137,8 @@ struct Session {
     float hull_seen = 0.0f;        // player 1's hull last frame: a drop to 0 is a death (DeathLink out)
     int filler_cool = 0;
     float message_next = 0.0f;     // mission_seconds() when the next subtitle may start
+    bool subs_forced = false;      // the client cleared DISABLE_SUBTITLES for its own messages
+    float subs_until = 0.0f;       // mission_seconds() when the player's setting goes back
     int deathlink_grace = 0;
     std::deque<std::string> deathlinks;
     float regen_next = 0.0f;       // mission_seconds() of the next +1 secondary
@@ -192,6 +194,24 @@ void message(const std::string& text) {
     S.last_message = t;
     if (S.in_mission) S.mission_messages.push_back(t);
     logf("%s", text.c_str());
+}
+
+// The client's messages are subtitles, which a new pilot has turned off: turn them on while one is due, then put the
+// player's setting back (a game voice line starting in that window shows its subtitle too).
+void force_subtitles(uint8_t* rdram, float until) {
+    const uint32_t opts = rw(rdram, a::kSoundOptions);
+    if (opts & a::kDisableSubtitles) {
+        ww(rdram, a::kSoundOptions, opts & ~a::kDisableSubtitles);
+        S.subs_forced = true;
+    }
+    if (S.subs_forced) S.subs_until = std::max(S.subs_until, until);
+}
+
+void restore_subtitles(uint8_t* rdram) {
+    if (!S.subs_forced) return;
+    ww(rdram, a::kSoundOptions, rw(rdram, a::kSoundOptions) | a::kDisableSubtitles);
+    S.subs_forced = false;
+    S.subs_until = 0.0f;
 }
 
 void save_file() {
@@ -537,6 +557,7 @@ int on_menu_frame(uint32_t, uint8_t* rdram, void*, void*) {
 
 int on_mission_init(uint32_t, uint8_t* rdram, void*, void*) {
     restore_medal_table(rdram);
+    restore_subtitles(rdram);
     S.level = rb(rdram, a::kCurrentLevel);
     S.in_mission = false;
     S.pending_complete = false;
@@ -663,13 +684,16 @@ int on_mission_frame(uint32_t, uint8_t* rdram, void* ctx, void*) {
     // Messages: a subtitle shows for kMessageSeconds through a carrier voice line, so the next one waits on mission
     // time (not frames, which run twice as fast with 60 FPS gameplay) until the previous one has finished.
     constexpr int kMessageSeconds = 3;
+    if (S.subs_forced && S.mission_messages.empty() && now >= S.subs_until) restore_subtitles(rdram);
     if (!S.mission_messages.empty() && now >= S.message_next) {
         const std::string line = "message " + std::to_string(kMessageSeconds) + " " + S.mission_messages.front();
+        force_subtitles(rdram, now + kMessageSeconds + 1.5f);
         const int ran = g_api->run_rule_line(rdram, ctx, line.c_str());
         if (ran == 0) {
             S.mission_messages.pop_front();
             S.message_next = now + kMessageSeconds + 1.0f;
         } else {
+            restore_subtitles(rdram);
             logf("subtitle not shown (run_rule_line %d), retrying: %s", ran, S.mission_messages.front().c_str());
             S.message_next = now + 1.0f;
             if (ran == -1 || ran == -3) S.mission_messages.pop_front();  // won't ever read: drop it
@@ -740,6 +764,7 @@ int on_result_fail(uint32_t, uint8_t*, void*, void*) {
 }
 
 int on_mission_end(uint32_t, uint8_t* rdram, void*, void*) {
+    restore_subtitles(rdram);  // back to the player's setting before the menus save it
     if (active() && owned_level(S.level) && S.leniency[S.level]) S.leniency_pending = S.level;
     S.invincible_until = 0.0f;
     // Success either through the success request (RESULT_SUCCESS) or a result the level script wrote directly.

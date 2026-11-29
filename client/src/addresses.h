@@ -16,6 +16,10 @@ constexpr uint32_t kSessionProgress = 0x80130B2Fu;  // u8 gMissionState+0x1F, fr
 constexpr uint32_t kMedalCeremony = 0x80130B35u;    // u8 gMissionState+0x25, set by unlockLevelsAndCraftsBasedOnMedalsEarned
 constexpr uint32_t kSettingsWord = 0x80130B4Cu;   // u32 unlock/config word: upgrades 0x1FE00, level/craft unlocks up to 0x400000
 constexpr uint32_t kCheatFlags = 0x80130B58u;     // u32 gActiveCheatFlags[0]
+// u32 gGameSettings+0x10, the sound options: tickSpeechSubsystem shows a line's subtitle only while DISABLE_SUBTITLES
+// is clear, and a new pilot starts with it set (recomp docs, ROGUESQ_SUBTITLES; mission_dump disassembly 80067454).
+constexpr uint32_t kSoundOptions = 0x80130B50u;
+constexpr uint32_t kDisableSubtitles = 0x10u;
 constexpr uint32_t kNabooKey = 0x80130B68u;       // u32 gNabooStarfighterCheatHash
 
 // gMissionState 0x80130B10

@@ -274,6 +274,7 @@ int main(int argc, char** argv) {
         return out;
     };
     const size_t subs_before = subtitles().size();
+    ww(RAM, a::kSoundOptions, 0x11u);  // a new pilot: subtitles off
     g_mission_time = 40.0f;
     bool invincible = false;
     for (int i = 0; i < 400 && !invincible; ++i) {
@@ -295,6 +296,10 @@ int main(int argc, char** argv) {
             applied = applied || subs[i].find("INVINCIBLE FOR 15 SECONDS") != std::string::npos;
             ended = ended || subs[i].find("INVINCIBILITY ENDED") != std::string::npos;
         }
+        expect((rw(RAM, a::kSoundOptions) & a::kDisableSubtitles) == 0, "subtitles on while the client's message shows");
+        g_mission_time = 70.0f;
+        frames(2, RS64_HOOK_MISSION_FRAME_NPCS);
+        expect(rw(RAM, a::kSoundOptions) == 0x11u, "player's subtitle setting back after it (0x%X)", rw(RAM, a::kSoundOptions));
         expect(applied && ended, "in-mission subtitles keep showing (%zu new: %s)", subs.size() - subs_before,
                subs.empty() ? "-" : subs.back().c_str());
     }
