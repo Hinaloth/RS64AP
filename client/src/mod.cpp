@@ -529,6 +529,7 @@ void show_status(uint8_t* rdram, void* ctx, uint32_t slot, int y, const std::str
     wb(rdram, S.status_buf + (uint32_t)t.size(), 0);
     call(rdram, ctx, a::kFnSetFontTextSlot, {2u, S.status_buf, slot, (uint32_t)-0x100}, {(uint32_t)y});
     call(rdram, ctx, a::kFnSetFontSlotAlpha, {2u, slot, t.empty() ? 0u : 0xFFu});
+    logf("status line %u: \"%s\"", slot, t.c_str());
     *shown = text;
 }
 
@@ -1040,6 +1041,7 @@ MOD_EXPORT void rs64_mod_init(uint8_t* rdram, void* ctx) {
     g_api->add_text_source("ap_last", text_last, nullptr);
     g_api->add_quit_handler(on_quit, nullptr);
 
-    logf("host API v%u taken, world %s, game \"%s\"", (unsigned)r->r[kA1], d::kWorldVersion, d::kGame);
+    logf("host API v%u taken, world %s, game \"%s\", client built %s %s", (unsigned)r->r[kA1], d::kWorldVersion, d::kGame,
+         __DATE__, __TIME__);
     r->r[kV0] = 0;
 }

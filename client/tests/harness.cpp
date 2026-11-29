@@ -412,6 +412,17 @@ int main(int argc, char** argv) {
     expect(!d::kMissionPickup[level] || has(d::location_id(level, d::kSlotPickup)), "pickup check recorded");
     expect(pilot.find("\"unsent\": []") != std::string::npos, "nothing left unsent");
     std::fprintf(stderr, "last message: %s\n", text("ap_last").c_str());
+    {
+        // Items that arrive back at mission select after the mission (the checks just sent hold this world's own
+        // items) show on its status line.
+        const size_t from = g_status_lines.size();
+        frames(400, RS64_HOOK_MISSION_SELECT_TICK);
+        std::string seen;
+        for (size_t i = from; i < g_status_lines.size(); ++i) seen += "[" + g_status_lines[i] + "]";
+        std::fprintf(stderr, "status lines after the mission: %s\n", seen.c_str());
+        expect(seen.find("[FOUND ") != std::string::npos || seen.find(" FROM ") != std::string::npos,
+               "items received at mission select show on its status line");
+    }
 
     // Reconnect: the item list must not grow (resync is skipped).
     const size_t items_before = std::count(pilot.begin(), pilot.end(), ',');
