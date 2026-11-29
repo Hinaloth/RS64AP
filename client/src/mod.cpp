@@ -442,7 +442,10 @@ uint32_t derived_cheats(uint32_t cheats) {
 
 void enforce_menus(uint8_t* rdram) {
     const uint32_t acct = a::account(S.pilot_slot);
-    wb(rdram, acct + a::kAcctCurrentLevel, 15);
+    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. The game plays the
+    // ending and the end credits after Calamari only while Calamari is the pilot's furthest mission (15): keep them
+    // as the victory screen with goal calamari, skip them with goal missions, where Calamari is one mission of many.
+    wb(rdram, acct + a::kAcctCurrentLevel, S.goal == 1 ? 16 : 15);
     ww(rdram, acct + a::kAcctUnlockWord, derived_unlocks(rw(rdram, acct + a::kAcctUnlockWord)));
     ww(rdram, a::kSettingsWord, derived_unlocks(rw(rdram, a::kSettingsWord)));
     ww(rdram, a::kActiveUnlocks, derived_unlocks(rw(rdram, a::kActiveUnlocks)));
@@ -801,8 +804,10 @@ int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     const int level = S.confirmed_level >= 0 ? S.confirmed_level : rb(rdram, a::kCurrentLevel);
     if (level < 0 || level >= d::kMissionCount) return RS64_HOOK_CONTINUE;
     // The carousel stops on the Falcon and the N-1 only when their hangar unlock bytes are set; the N-1's key alone
-    // doesn't set its byte. Owned replay ships join the game's own list (the N-1 is missing from it otherwise).
-    wb(rdram, a::kHangarFalconUnlocked, (S.ships & (1u << 5)) ? 1 : 0);
+    // doesn't set its byte. The TIE is reached from the Falcon's stop, so owning either opens it (the Falcon still
+    // can't launch without its item: the allowed mask below decides that). Owned replay ships join the game's own
+    // list (the N-1 is missing from it otherwise).
+    wb(rdram, a::kHangarFalconUnlocked, (S.ships & ((1u << 5) | (1u << 6))) ? 1 : 0);
     wb(rdram, a::kHangarNabooUnlocked, (S.ships & (1u << 8)) ? 1 : 0);
     const uint32_t want = logic_ships(level) & S.ships;
     const uint32_t offered = rw(rdram, a::kHangarAllowed) | want;

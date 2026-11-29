@@ -85,7 +85,7 @@ default ship and Hoth as Snowspeeder only. Objective counts are in `data/rs64ap.
 | 5 | The Jade Moon | campaign | X-wing | A, V, Falcon, TIE, N-1 | yes |
 | 6 | Imperial Construction Yards | campaign | Snowspeeder | none | |
 | 7 | Assault on Kile II | campaign | Y-wing | Falcon, TIE, N-1 | yes |
-| 8 | Rescue on Kessel | campaign | X-wing | none | |
+| 8 | Rescue on Kessel | campaign | X-wing | Y-wing | |
 | 9 | Prisons of Kessel | campaign | X-wing | A, V, Falcon, TIE, N-1 | yes |
 | 10 | Battle Above Taloraan | campaign | A-wing | X, Falcon, TIE, N-1 | yes |
 | 11 | Escape from Fest | campaign | Snowspeeder | none | yes |
@@ -469,7 +469,7 @@ The client keeps an **AP state**: received passes, ships, upgrades, Naboo flag. 
 
 | Game value | Written as |
 | --- | --- |
-| Pilot `current_level` | 15, so SELECT LEVEL builds every campaign entry |
+| Pilot `current_level` | 15 with goal calamari, 16 with goal missions: SELECT LEVEL builds every campaign entry either way, and only 15 plays the ending and credits after Calamari |
 | Mission-select unlocked mask `0x800CDAD0` | not written yet: the client blocks A/Start on a mission with no pass or no flyable ship instead (the fallback below), until S2 shows whether the mask can gate entries out of order **[SPIKE S2]** |
 | Bonus-level visibility (cheat bits WOISTHAN / DEADDACK and the Beggar's Canyon bit) | set only for owned bonus passes **[SPIKE S2]** |
 | Cheat bits GAMEFLO!, FARMBOY, TIEDUP, HALIFAX?, CHICKEN | cleared; FARMBOY / TIEDUP set only when Falcon / TIE received |
@@ -740,6 +740,9 @@ Refill apply as soon as they arrive in a mission (wasted at full hull or ammo, b
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | The ending and the 4½-minute end credits play after Calamari only while it's the pilot's furthest mission (`current_level` 15; probe runs: progress 15 played them, 16 went straight from the debrief to SELECT LEVEL). The client wrote 15 every menu frame, so every Calamari win rolled them. It now writes 16 with goal missions (Calamari is one mission of many) and keeps 15 with goal calamari, where they're the victory screen. |
+| 2026-11-29 | Rescue on Kessel can also be flown with the Y-wing (in play): it's now that mission's replay ship, so `any_listed` counts it. World 1.0.1. |
+| 2026-11-29 | In play, a TIE Interceptor without the Millennium Falcon couldn't be reached in the hangar: the carousel reaches the TIE from the Falcon's stop, which it skips while the Falcon's unlock byte (0x800CD6CD) is 0. The client now sets that byte when either ship is owned; the Falcon still can't launch without its item, through the allowed mask. |
 | 2026-11-28 | 1.0.0. Bonus missions and every upgrade pickup confirmed in play (pickups are applied by the game after the mission ends, as in vanilla). All option defaults kept; Hull Repair and Secondary Refill keep applying on arrival; `ship_logic` default stays `default_only`. The Linux client is released untested in play. The client refuses seeds from another major apworld version, so 0.x seeds need regenerating. |
 | 2026-11-28 | DeathLink confirmed in play both ways against DeathLinkipelago, along with Extra Life and Secondary Refill filler. New option `death_link_trigger`: `every_life` (default, as before) or `game_over`, which sends only the death on the last life, so players linked with other DeathLink games aren't sent back through every life. Play logs show the last-life death with the lives counter at 1, then 0 and a game-over result (3). Received deaths still always kill. |
 | 2026-11-27 | Mission passes are individual items, 19 of them, bonus missions included; one or more given at start. |

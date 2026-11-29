@@ -46,7 +46,7 @@ Ship logic is as such:
   - T-16 Skyhopper: Beggar's Canyon.
 
 Some missions only allow for one ship to be used because of objectives that wouldn't be completable without them:
-Corellia, Construction Yards, Fest and Hoth (Snowspeeder); Rescue on Kessel and Trench Run (X-wing); Beggar's
+Corellia, Construction Yards, Fest and Hoth (Snowspeeder); Trench Run (X-wing); Beggar's
 Canyon (T-16).
 
 ## Locations

@@ -5,7 +5,7 @@
 namespace rs64ap::data {
 
 constexpr const char* kGame = "Star Wars Rogue Squadron";
-constexpr const char* kWorldVersion = "1.0.0";
+constexpr const char* kWorldVersion = "1.0.1";
 constexpr int64_t kIdBase = 640000;
 constexpr int kMissionCount = 19;
 constexpr int kShipCount = 9;
@@ -39,7 +39,7 @@ constexpr bool kMissionPickup[kMissionCount] = {false, false, true, true, false,
 constexpr int kObjectiveCount[kMissionCount] = {4, 1, 2, 4, 3, 3, 3, 3, 2, 2, 2, 4, 2, 2, 4, 2, 1, 2, 3};
 // Hangar mask bits (1 << craft) per mission: the default ship, and the ships vanilla adds after a completion.
 constexpr uint32_t kDefaultShip[kMissionCount] = {0x1, 0x1, 0x4, 0x10, 0x1, 0x1, 0x10, 0x2, 0x1, 0x1, 0x4, 0x10, 0x1, 0x2, 0x1, 0x8, 0x80, 0x1, 0x10};
-constexpr uint32_t kReplayShips[kMissionCount] = {0x16c, 0x16c, 0x169, 0x0, 0x16c, 0x16c, 0x0, 0x160, 0x0, 0x16c, 0x161, 0x0, 0x16c, 0x160, 0x16c, 0x165, 0x0, 0x0, 0x0};
+constexpr uint32_t kReplayShips[kMissionCount] = {0x16c, 0x16c, 0x169, 0x0, 0x16c, 0x16c, 0x0, 0x160, 0x2, 0x16c, 0x161, 0x0, 0x16c, 0x160, 0x16c, 0x165, 0x0, 0x0, 0x0};
 constexpr const char* kMissionNames[kMissionCount] = {
     "Ambush at Mos Eisley",
     "Rendezvous on Barkhesh",

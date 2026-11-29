@@ -1,7 +1,7 @@
 {
   "//": "Single source of truth for RS64AP. Run `python tools/gen_data.py` after editing: it writes apworld/rs64/data.py and client/src/generated/rs64ap_data.h. IDs follow docs/BIBLE.md section 9.2 and must never change once released.",
   "game": "Star Wars Rogue Squadron",
-  "world_version": "1.0.0",
+  "world_version": "1.0.1",
   "id_base": 640000,
   "verified": {
     "//": "false = data still being confirmed (docs/BIBLE.md section 11). The rs64ap-probe mod and tools/probe.py collect it.",
@@ -127,7 +127,9 @@
       "pickup": false,
       "objectives": 2,
       "default_ship": "X-wing",
-      "replay_ships": []
+      "replay_ships": [
+        "Y-wing"
+      ]
     },
     {
       "id": 9,
