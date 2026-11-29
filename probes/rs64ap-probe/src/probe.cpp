@@ -26,6 +26,7 @@
 //   win_key          level                                        (End was pressed in a mission: success requested)
 //   credits          start|dump|end seconds file                  (the end credits: menu overlay screen 8)
 //
+// After 3 s on the main menu, the probe writes menu_dump.bin once: RDRAM 0x80000000-0x80140000 (code included).
 // While the credits run, the probe writes two memory dumps beside the log (credits_start.bin and credits_10s.bin):
 // the menu overlay (0x800A0000-0x800D8000) and the game's globals (0x80100000-0x80140000), as big-endian words.
 //
@@ -86,10 +87,30 @@ constexpr uint32_t kRequestMissionSuccess = 0x800C776Cu;
 constexpr uint32_t kCreditsScreen = 8;
 std::string g_dir;
 bool g_in_credits = false;
+bool g_menu_dumped = false;
+std::chrono::steady_clock::time_point g_main_menu_at;
+bool g_in_main_menu = false;
 int g_credits_dumps = 0;
 std::chrono::steady_clock::time_point g_credits_at;
 
 void probe(const char* fmt, ...);
+
+// The whole of RDRAM's first 1.25 MB, code included: main code, the loaded overlay and the game's globals.
+void dump_all(const uint8_t* rdram, const char* name) {
+    const std::string path = g_dir + name;
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) {
+        probe("menu_dump failed file=%s", path.c_str());
+        return;
+    }
+    for (uint32_t addr = 0x80000000u; addr < 0x80140000u; addr += 4) {
+        const uint32_t w = rw(rdram, addr);
+        const uint8_t be[4] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w};
+        std::fwrite(be, 1, 4, f);
+    }
+    std::fclose(f);
+    probe("menu_dump written file=%s", path.c_str());
+}
 
 void dump(const uint8_t* rdram, const char* name) {
     const std::string path = g_dir + name;
@@ -169,6 +190,15 @@ int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
         g_screen = screen;
     }
     const auto now = std::chrono::steady_clock::now();
+    // Once per run, after 3 s on the main menu (menu overlay loaded): dump code and data for reading the post-mission
+    // and credits logic offline.
+    const bool main_menu = overlay == 1 && screen == 2 && std::strcmp(state_name(), "menu.main") == 0;
+    if (main_menu && !g_in_main_menu) g_main_menu_at = now;
+    g_in_main_menu = main_menu;
+    if (main_menu && !g_menu_dumped && now - g_main_menu_at >= std::chrono::seconds(3)) {
+        dump_all(rdram, "menu_dump.bin");
+        g_menu_dumped = true;
+    }
     const bool credits = overlay == 1 && screen == kCreditsScreen;
     if (credits && !g_in_credits) {
         g_credits_at = now;
