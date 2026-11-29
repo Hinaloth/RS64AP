@@ -442,7 +442,10 @@ uint32_t derived_cheats(uint32_t cheats) {
 
 void enforce_menus(uint8_t* rdram) {
     const uint32_t acct = a::account(S.pilot_slot);
-    wb(rdram, acct + a::kAcctCurrentLevel, 15);
+    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. The game plays the
+    // ending and the end credits after Calamari only while Calamari is the pilot's furthest mission (15): keep them
+    // as the victory screen with goal calamari, skip them with goal missions, where Calamari is one mission of many.
+    wb(rdram, acct + a::kAcctCurrentLevel, S.goal == 1 ? 16 : 15);
     ww(rdram, acct + a::kAcctUnlockWord, derived_unlocks(rw(rdram, acct + a::kAcctUnlockWord)));
     ww(rdram, a::kSettingsWord, derived_unlocks(rw(rdram, a::kSettingsWord)));
     ww(rdram, a::kActiveUnlocks, derived_unlocks(rw(rdram, a::kActiveUnlocks)));

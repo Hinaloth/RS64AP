@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 YAML = """name: Tester
 game: Star Wars Rogue Squadron
 Star Wars Rogue Squadron:
-  goal: calamari
+  goal: missions
   starting_missions: 2
   medal_checks: silver
   upgrade_pickups: true
@@ -82,7 +82,9 @@ def main() -> int:
         data = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(data)
         level = next(m["id"] for m in data.MISSIONS if f"  {m['name']} Pass" in sphere0)
-        print(f"flying starting mission {level}: {data.MISSIONS[level]['name']}")
+        # A mission without a pass at the start, for the locked-mission check.
+        locked = next(m["id"] for m in data.MISSIONS if f"  {m['name']} Pass" not in sphere0)
+        print(f"flying starting mission {level}: {data.MISSIONS[level]['name']}; locked: {data.MISSIONS[locked]['name']}")
 
         server = subprocess.Popen([sys.executable, "MultiServer.py", "--host", "127.0.0.1", "--port", str(args.port),
                                    str(tmp / multidata)], cwd=args.ap, env=env, stdin=subprocess.DEVNULL,
@@ -91,7 +93,7 @@ def main() -> int:
             time.sleep(5)
             (tmp / "data").mkdir()
             result = subprocess.run([str(harness), str(lib), f"ws://127.0.0.1:{args.port}", "Tester", str(level),
-                                     str(tmp / "data")], timeout=180)
+                                     str(tmp / "data"), str(locked)], timeout=180)
         finally:
             server.terminate()
             out, _ = server.communicate(timeout=10)

@@ -128,11 +128,12 @@ bool wait_ready(int seconds) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 6) {
-        std::fprintf(stderr, "usage: %s <rs64ap library> <server> <slot> <level> <data dir>\n", argv[0]);
+    if (argc < 7) {
+        std::fprintf(stderr, "usage: %s <rs64ap library> <server> <slot> <level> <data dir> <locked level>\n", argv[0]);
         return 2;
     }
     const int level = std::atoi(argv[4]);
+    const int locked = std::atoi(argv[6]);  // a mission without a pass at the start
     g_data_dir = std::string(argv[5]) + "/";
     g_config["server"] = argv[2];
     g_config["slot"] = argv[3];
@@ -194,7 +195,7 @@ int main(int argc, char** argv) {
 
     // Enforcement in menus.
     const uint32_t acct = a::account(0);
-    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 15, "pilot current_level forced to 15");
+    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 16, "goal missions: pilot current_level 16, so Calamari skips the credits");
     expect((rw(RAM, a::kCheatFlags) & a::kCheatFarmboy) == 0, "FARMBOY cleared (no Falcon received)");
     expect((rw(RAM, a::kSettingsWord) & a::kUpgradeMask) == 0, "no upgrades before any are received");
     expect((rw(RAM, a::kSettingsWord) & 0x80000u) != 0, "all-craft unlock bit set");
@@ -213,7 +214,6 @@ int main(int argc, char** argv) {
     ww(RAM, a::kPressedWords, 0x8000u);
     fire(RS64_HOOK_MISSION_SELECT_TICK, &ms);
     expect((rw(RAM, a::kPressedWords) & 0x8000u) != 0, "A passes on owned mission %d", level);
-    const int locked = level == 15 ? 16 : 15;  // Calamari is never a starting mission with goal calamari
     wb(RAM, a::kMsCursor, (uint8_t)locked);
     ww(RAM, a::kPressedWords, 0x8000u);
     fire(RS64_HOOK_MISSION_SELECT_TICK, &ms);
