@@ -24,6 +24,10 @@
 //   alive            frames menu_frames pad_reads state           (every ~5 s of wall time: which callbacks still run)
 //   transition       mode                                         (a mission transition mode was requested)
 //   win_key          level                                        (End was pressed in a mission: success requested)
+//   credits          start|dump|end seconds file                  (the end credits: menu overlay screen 8)
+//
+// While the credits run, the probe writes two memory dumps beside the log (credits_start.bin and credits_10s.bin):
+// the menu overlay (0x800A0000-0x800D8000) and the game's globals (0x80100000-0x80140000), as big-endian words.
 //
 // Test key: End during a mission requests mission success, to reach a mission's ending without flying it.
 
@@ -79,6 +83,32 @@ bool g_win_held = false;
 constexpr uint32_t kLoadedOverlay = 0x800375B0u;  // u32: 0 mission, 1 menu, 2 cinematic
 constexpr uint32_t kMenuScreen = 0x800CFF50u;     // u16: 2 menu tree, 1 SELECT LEVEL, 0 hangar, ...
 constexpr uint32_t kRequestMissionSuccess = 0x800C776Cu;
+constexpr uint32_t kCreditsScreen = 8;
+std::string g_dir;
+bool g_in_credits = false;
+int g_credits_dumps = 0;
+std::chrono::steady_clock::time_point g_credits_at;
+
+void probe(const char* fmt, ...);
+
+void dump(const uint8_t* rdram, const char* name) {
+    const std::string path = g_dir + name;
+    FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) {
+        probe("credits dump_failed file=%s", path.c_str());
+        return;
+    }
+    const uint32_t ranges[2][2] = {{0x800A0000u, 0x800D8000u}, {0x80100000u, 0x80140000u}};
+    for (const auto& r : ranges) {
+        for (uint32_t addr = r[0]; addr < r[1]; addr += 4) {
+            const uint32_t w = rw(rdram, addr);
+            const uint8_t be[4] = {(uint8_t)(w >> 24), (uint8_t)(w >> 16), (uint8_t)(w >> 8), (uint8_t)w};
+            std::fwrite(be, 1, 4, f);
+        }
+    }
+    std::fclose(f);
+    probe("credits dump t=%.1f file=%s", std::chrono::duration<double>(std::chrono::steady_clock::now() - g_credits_at).count(), path.c_str());
+}
 
 #if defined(__GNUC__)
 void probe(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -132,12 +162,27 @@ int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
     ++g_frames;
     const uint32_t overlay = rw(rdram, kLoadedOverlay);
     const uint32_t screen = rw(rdram, kMenuScreen) >> 16;
-    if (overlay != g_overlay || screen != g_screen) {
+    // The cinematic overlay leaves junk in the menu screen word, so only log it with a menu or mission overlay.
+    if (overlay != g_overlay || (overlay != 2 && screen != g_screen)) {
         probe("screen overlay=%u screen=0x%X state=%s", overlay, screen, state_name());
         g_overlay = overlay;
         g_screen = screen;
     }
     const auto now = std::chrono::steady_clock::now();
+    const bool credits = overlay == 1 && screen == kCreditsScreen;
+    if (credits && !g_in_credits) {
+        g_credits_at = now;
+        g_credits_dumps = 0;
+        probe("credits start");
+        dump(rdram, "credits_start.bin");
+        g_credits_dumps = 1;
+    } else if (credits && g_credits_dumps == 1 && now - g_credits_at >= std::chrono::seconds(10)) {
+        dump(rdram, "credits_10s.bin");
+        g_credits_dumps = 2;
+    } else if (!credits && g_in_credits) {
+        probe("credits end seconds=%.1f", std::chrono::duration<double>(now - g_credits_at).count());
+    }
+    g_in_credits = credits;
     if (now - g_alive_at >= std::chrono::seconds(5)) {
         probe("alive frames=%u menu_frames=%u pad_reads=%u state=%s", g_frames, g_menu_frames, g_pad_reads,
               state_name());
@@ -290,7 +335,8 @@ MOD_EXPORT void rs64_mod_init(uint8_t*, void* ctx) {
         return;
     }
     const char* dir = g_api->mod_data_dir("rs64ap-probe");
-    const std::string path = std::string(dir ? dir : "") + "probe.log";
+    g_dir = dir ? dir : "";
+    const std::string path = g_dir + "probe.log";
     if (dir && *dir) g_file = std::fopen(path.c_str(), "a");
 
     g_api->add_hook(RS64_HOOK_MENU_FRAME, on_menu_frame, nullptr);
