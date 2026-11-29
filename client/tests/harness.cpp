@@ -343,9 +343,17 @@ int main(int argc, char** argv) {
     fire(RS64_HOOK_MISSION_SELECT_INIT, &back);
     expect(rw(RAM, a::kMedalInfoPtr) == table, "medal table pointer restored at mission select");
 
-    // The debrief writes a gold medal to the live best-medal array (the saved record is left as it was).
+    // In play the debrief's scan can see a lower medal than the one earned, and MENU_FRAME doesn't run at mission
+    // select or in the hangar. Here the debrief sees silver, gold lands in the live array after it (the saved record
+    // is left as it was), and only mission select runs: it has to send gold.
+    wb(RAM, a::kBestMedals + (uint32_t)level, 2);
+    fire(RS64_HOOK_DEBRIEF_PAD);
     wb(RAM, a::kBestMedals + (uint32_t)level, 3);
-    frames(100);
+    {
+        Regs ms_back{};
+        fire(RS64_HOOK_MISSION_SELECT_INIT, &ms_back);
+        frames(100, RS64_HOOK_MISSION_SELECT_TICK);
+    }
 
     const std::string pilot = slurp(g_data_dir + "pilot_0.json");
     auto has = [&](int64_t id) { return pilot.find(std::to_string(id)) != std::string::npos; };

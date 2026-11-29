@@ -740,6 +740,7 @@ Refill apply as soon as they arrive in a mission (wasted at full hull or ammo, b
 
 | Date | Decision |
 | --- | --- |
+| 2026-11-29 | In a multiworld, a medal sent only the tiers below it (silver sent bronze, gold sent bronze and silver). The debrief's scan can run before its medal is final, and the periodic scan ran only on MENU_FRAME, which doesn't fire at mission select or in the hangar (probe: menu_frames=0 there), so the top tier waited for a trip to the main menu. The client now scans every level's medals at mission select (on entering it, then twice a second) and in the hangar too. Client 1.0.2. |
 | 2026-11-29 | The ending and the 4½-minute end credits play after Calamari only while it's the pilot's furthest mission (`current_level` 15; probe runs: progress 15 played them, 16 went straight from the debrief to SELECT LEVEL). The client wrote 15 every menu frame, so every Calamari win rolled them. It now writes 16 with goal missions (Calamari is one mission of many) and keeps 15 with goal calamari, where they're the victory screen. |
 | 2026-11-29 | Rescue on Kessel can also be flown with the Y-wing (in play): it's now that mission's replay ship, so `any_listed` counts it. World 1.0.1. |
 | 2026-11-29 | In play, a TIE Interceptor without the Millennium Falcon couldn't be reached in the hangar: the carousel reaches the TIE from the Falcon's stop, which it skips while the Falcon's unlock byte (0x800CD6CD) is 0. The client now sets that byte when either ship is owned; the Falcon still can't launch without its item, through the allowed mask. |

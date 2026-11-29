@@ -301,6 +301,16 @@ void scan_medals(const uint8_t* rdram, int level) {
     for (int t = 1; t <= medal; ++t) queue_location(d::location_id(level, t));
 }
 
+// Every level's medals, about twice a second. The debrief's own scan can run before its medal is final, so this
+// catches the rest: from the main menu (MENU_FRAME), mission select and the hangar (MENU_FRAME doesn't run on those
+// two screens). force skips the wait.
+void scan_all_medals(const uint8_t* rdram, bool force = false) {
+    if (!force && --S.medal_scan_cool > 0) return;
+    S.medal_scan_cool = 30;
+    for (int lv = 0; lv < d::kMissionCount; ++lv) scan_medals(rdram, lv);
+    save_file();
+}
+
 // ---- network events --------------------------------------------------------------------------------------------
 
 void bind_or_verify(const uint8_t* rdram, const ConnectedInfo& info) {
@@ -513,11 +523,7 @@ int on_menu_frame(uint32_t, uint8_t* rdram, void*, void*) {
         apply_leniency(rdram, S.leniency_pending);
         S.leniency_pending = -1;
     }
-    if (--S.medal_scan_cool <= 0) {
-        S.medal_scan_cool = 30;
-        for (int lv = 0; lv < d::kMissionCount; ++lv) scan_medals(rdram, lv);
-        save_file();
-    }
+    scan_all_medals(rdram);
     return RS64_HOOK_CONTINUE;
 }
 
@@ -748,6 +754,7 @@ int on_mission_select_init(uint32_t, uint8_t* rdram, void* ctx, void*) {
     S.auto_connect_tried = false;
     if (!active()) return RS64_HOOK_CONTINUE;
     enforce_menus(rdram);
+    scan_all_medals(rdram, true);  // back from the debrief: its medal is final by now
     // a2 = highest level the screen lists (from the pilot's progress as loaded, not the account we rewrite): list up
     // to the furthest owned pass, as the co-op lobby does for its pick. Locked entries in between can't be confirmed.
     const int far = furthest_pass();
@@ -757,7 +764,8 @@ int on_mission_select_init(uint32_t, uint8_t* rdram, void* ctx, void*) {
     return RS64_HOOK_CONTINUE;
 }
 
-// The debrief's continue check runs every debrief frame: by then the medal is decided.
+// The debrief's continue check runs every debrief frame. Its medal isn't always final by then (play: a silver sent
+// only bronze until mission select or the main menu scanned it), so scan_all_medals catches the rest later.
 int on_debrief_pad(uint32_t, uint8_t* rdram, void*, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
     if (S.last_played >= 0) scan_medals(rdram, S.last_played);
@@ -773,6 +781,7 @@ int on_mission_select_fonts(uint32_t, uint8_t*, void* ctx, void*) {
 
 int on_mission_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
+    scan_all_medals(rdram);
     // Let the cursor reach every listed entry up to the furthest pass.
     if (const int far = furthest_pass(); far >= 0)
         ww(rdram, a::kMsUnlocked, rw(rdram, a::kMsUnlocked) | ((far >= 31) ? 0xFFFFFFFFu : ((2u << far) - 1u)));
@@ -801,6 +810,7 @@ int on_craft_select_init(uint32_t, uint8_t*, void* ctx, void*) {
 
 int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
+    scan_all_medals(rdram);
     const int level = S.confirmed_level >= 0 ? S.confirmed_level : rb(rdram, a::kCurrentLevel);
     if (level < 0 || level >= d::kMissionCount) return RS64_HOOK_CONTINUE;
     // The carousel stops on the Falcon and the N-1 only when their hangar unlock bytes are set; the N-1's key alone
