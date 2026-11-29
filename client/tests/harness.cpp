@@ -195,7 +195,12 @@ int main(int argc, char** argv) {
 
     // Enforcement in menus.
     const uint32_t acct = a::account(0);
-    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 16, "goal missions: pilot current_level 16, so Calamari skips the credits");
+    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 16, "goal missions: pilot current_level 16");
+    wb(RAM, a::kSessionProgress, 3);
+    wb(RAM, a::kMedalCeremony, 1);
+    frames(2);
+    expect(rb(RAM, a::kSessionProgress) >= 16, "goal missions: session progress past Calamari, so no ending or credits");
+    expect(rb(RAM, a::kMedalCeremony) == 0, "medal ceremony flag cleared");
     expect((rw(RAM, a::kCheatFlags) & a::kCheatFarmboy) == 0, "FARMBOY cleared (no Falcon received)");
     expect((rw(RAM, a::kSettingsWord) & a::kUpgradeMask) == 0, "no upgrades before any are received");
     expect((rw(RAM, a::kSettingsWord) & 0x80000u) != 0, "all-craft unlock bit set");

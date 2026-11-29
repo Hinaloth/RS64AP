@@ -452,9 +452,9 @@ uint32_t derived_cheats(uint32_t cheats) {
 
 void enforce_menus(uint8_t* rdram) {
     const uint32_t acct = a::account(S.pilot_slot);
-    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. The game plays the
-    // ending and the end credits after Calamari only while Calamari is the pilot's furthest mission (15): keep them
-    // as the victory screen with goal calamari, skip them with goal missions, where Calamari is one mission of many.
+    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. With goal missions the
+    // pilot is also saved as past Calamari, matching kSessionProgress (on_frame), so a reload doesn't bring the
+    // ending back.
     wb(rdram, acct + a::kAcctCurrentLevel, S.goal == 1 ? 16 : 15);
     ww(rdram, acct + a::kAcctUnlockWord, derived_unlocks(rw(rdram, acct + a::kAcctUnlockWord)));
     ww(rdram, a::kSettingsWord, derived_unlocks(rw(rdram, a::kSettingsWord)));
@@ -512,6 +512,14 @@ void restore_medal_table(uint8_t* rdram);
 
 int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
     pump(rdram);
+    if (active()) {
+        // The client clears the campaign's medal-unlock bits every menu frame, so with all-bronze the debrief would
+        // count that unlock as new each time and roll the medal ceremony and credits after every mission: never.
+        wb(rdram, a::kMedalCeremony, 0);
+        // Goal missions: Calamari is one mission of many, so its ending and credits never play (they do on a first
+        // win while this progress is under 16). This hook also runs during the debrief, before mainGameLoop reads it.
+        if (S.goal == 1 && rb(rdram, a::kSessionProgress) < 16) wb(rdram, a::kSessionProgress, 16);
+    }
     return RS64_HOOK_CONTINUE;
 }
 

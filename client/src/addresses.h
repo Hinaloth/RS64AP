@@ -9,6 +9,11 @@ namespace rs64ap::addr {
 
 // gGameSettings 0x80130B40
 constexpr uint32_t kCurrentLevel = 0x80130B40u;   // u8, enum Level
+// gMissionState (0x80130B10) bytes mainGameLoop reads after a mission's debrief (menu_dump disassembly, 8003E3FC-8003E494):
+// the ending and the credits play when the level was Calamari (15) and this session progress was under 16 before the
+// debrief, or when the debrief newly earned the campaign's all-bronze/silver/gold unlock (the medal ceremony).
+constexpr uint32_t kSessionProgress = 0x80130B2Fu;  // u8 gMissionState+0x1F, from the pilot's current_level at load
+constexpr uint32_t kMedalCeremony = 0x80130B35u;    // u8 gMissionState+0x25, set by unlockLevelsAndCraftsBasedOnMedalsEarned
 constexpr uint32_t kSettingsWord = 0x80130B4Cu;   // u32 unlock/config word: upgrades 0x1FE00, level/craft unlocks up to 0x400000
 constexpr uint32_t kCheatFlags = 0x80130B58u;     // u32 gActiveCheatFlags[0]
 constexpr uint32_t kNabooKey = 0x80130B68u;       // u32 gNabooStarfighterCheatHash
@@ -30,7 +35,7 @@ constexpr uint32_t kSaveNabooKey = 0x8013A5C0u + 0xACu;
 constexpr uint32_t kAccounts = 0x8013A5D4u;       // account_data[3], stride 0x14
 constexpr uint32_t kAccountStride = 0x14u;
 constexpr uint32_t kAcctName = 0x00u;             // char[4], null-terminated initials
-constexpr uint32_t kAcctCurrentLevel = 0x05u;     // u8: 15 plays the ending and credits after Calamari, 16 doesn't
+constexpr uint32_t kAcctCurrentLevel = 0x05u;     // u8: copied to kSessionProgress when the pilot loads
 constexpr uint32_t kAcctMedals = 0x06u;           // 2 bits per level: byte 0x06 + (level >> 2), shift (level & 3) * 2
 constexpr uint32_t kAcctUnlockWord = 0x0Cu;       // u32, upgrades + level/craft unlocks
 constexpr uint32_t kAcctPilotId = 0x10u;          // u8, the pilot's ID (1-254) given when it is created
