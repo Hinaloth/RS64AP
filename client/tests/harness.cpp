@@ -43,6 +43,7 @@ std::map<std::string, std::pair<rs64_condition_fn, void*>> g_conditions;
 std::map<std::string, int> g_flags;
 std::map<std::string, std::string> g_config;
 std::vector<std::string> g_rule_lines;
+std::vector<std::string> g_status_lines;
 std::string g_data_dir;
 int g_save_slot = -1;
 uint32_t g_alloc = 0x80700000u;
@@ -63,6 +64,15 @@ int get_flag(const char* n) { auto it = g_flags.find(n); return it == g_flags.en
 uint32_t call(uint8_t*, void*, uint32_t vram, const uint32_t* args, uint32_t, const uint32_t*, uint32_t, float, float, float*) {
     if (vram == a::kFnCraftMaskConsiderUnlocks || vram == a::kFnCraftMaskIgnoreUnlocks) return g_craft_mask;
     if (vram == a::kFnApplyPlayerCraftDamage) g_damage_calls.push_back(args[1]);
+    if (vram == a::kFnSetFontTextSlot) {  // the menu status line: keep its text
+        std::string t;
+        for (uint32_t at = args[1]; at && t.size() < 64; ++at) {
+            const char c = (char)RAM[(at - 0x80000000u) ^ 3];
+            if (!c) break;
+            t += c;
+        }
+        g_status_lines.push_back(t);
+    }
     return 0;
 }
 uint32_t alloc(uint8_t*, uint32_t size) { const uint32_t r = g_alloc; g_alloc += (size + 15u) & ~15u; return r; }
@@ -195,7 +205,12 @@ int main(int argc, char** argv) {
 
     // Enforcement in menus.
     const uint32_t acct = a::account(0);
-    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 16, "goal missions: pilot current_level 16, so Calamari skips the credits");
+    expect(rb(RAM, acct + a::kAcctCurrentLevel) == 16, "goal missions: pilot current_level 16");
+    wb(RAM, a::kSessionProgress, 3);
+    wb(RAM, a::kMedalCeremony, 1);
+    frames(2);
+    expect(rb(RAM, a::kSessionProgress) >= 16, "goal missions: session progress past Calamari, so no ending or credits");
+    expect(rb(RAM, a::kMedalCeremony) == 0, "medal ceremony flag cleared");
     expect((rw(RAM, a::kCheatFlags) & a::kCheatFarmboy) == 0, "FARMBOY cleared (no Falcon received)");
     expect((rw(RAM, a::kSettingsWord) & a::kUpgradeMask) == 0, "no upgrades before any are received");
     expect((rw(RAM, a::kSettingsWord) & 0x80000u) != 0, "all-craft unlock bit set");
@@ -209,6 +224,14 @@ int main(int argc, char** argv) {
     ww(RAM, a::kMsUnlocked, 0x1u);
     fire(RS64_HOOK_MISSION_SELECT_TICK, &ms);
     expect((rw(RAM, a::kMsUnlocked) >> level) & 1u, "cursor can reach mission %d (mask 0x%X)", level, rw(RAM, a::kMsUnlocked));
+    {
+        // The start items arrived in menus: the status line shows them before the lock reasons.
+        bool fed = false;
+        for (const auto& l : g_status_lines)
+            fed = fed || (!l.empty() && l != "NO MISSION PASS" && l != "NO SHIP FOR THIS MISSION" && l != "AP OFFLINE");
+        expect(fed, "menu feed on the mission select status line (last: %s)",
+               g_status_lines.empty() ? "-" : g_status_lines.back().c_str());
+    }
     ms.r[kA2] = 0;
     wb(RAM, a::kMsCursor, (uint8_t)level);
     ww(RAM, a::kPressedWords, 0x8000u);
@@ -263,6 +286,13 @@ int main(int argc, char** argv) {
         return (uint32_t)dr.r[kA1];
     };
     expect(damage(5.0f) == float_bits(5.0f), "damage passes before invincibility");
+    auto subtitles = [&]() {
+        std::vector<std::string> out;
+        for (const auto& l : g_rule_lines) if (l.rfind("message ", 0) == 0) out.push_back(l);
+        return out;
+    };
+    const size_t subs_before = subtitles().size();
+    ww(RAM, a::kSoundOptions, 0x11u);  // a new pilot: subtitles off
     g_mission_time = 40.0f;
     bool invincible = false;
     for (int i = 0; i < 400 && !invincible; ++i) {
@@ -276,6 +306,21 @@ int main(int argc, char** argv) {
     g_mission_time = 56.0f;
     frames(2, RS64_HOOK_MISSION_FRAME_NPCS);
     expect(damage(5.0f) == float_bits(5.0f), "invincibility over after 15 s");
+    // Subtitles keep coming after the first: one when the filler lands, "ended" 15 s later.
+    {
+        const auto subs = subtitles();
+        bool applied = false, ended = false;
+        for (size_t i = subs_before; i < subs.size(); ++i) {
+            applied = applied || subs[i].find("INVINCIBLE FOR 15 SECONDS") != std::string::npos;
+            ended = ended || subs[i].find("INVINCIBILITY ENDED") != std::string::npos;
+        }
+        expect((rw(RAM, a::kSoundOptions) & a::kDisableSubtitles) == 0, "subtitles on while the client's message shows");
+        g_mission_time = 70.0f;
+        frames(2, RS64_HOOK_MISSION_FRAME_NPCS);
+        expect(rw(RAM, a::kSoundOptions) == 0x11u, "player's subtitle setting back after it (0x%X)", rw(RAM, a::kSoundOptions));
+        expect(applied && ended, "in-mission subtitles keep showing (%zu new: %s)", subs.size() - subs_before,
+               subs.empty() ? "-" : subs.back().c_str());
+    }
     ww(RAM, a::kSettingsWord, rw(RAM, a::kSettingsWord) | 0x10000u);  // the pickup's own grant
     Regs pick{};
     pick.r[kS1] = 0x80600000u;
@@ -343,9 +388,17 @@ int main(int argc, char** argv) {
     fire(RS64_HOOK_MISSION_SELECT_INIT, &back);
     expect(rw(RAM, a::kMedalInfoPtr) == table, "medal table pointer restored at mission select");
 
-    // The debrief writes a gold medal to the live best-medal array (the saved record is left as it was).
+    // In play the debrief's scan can see a lower medal than the one earned, and MENU_FRAME doesn't run at mission
+    // select or in the hangar. Here the debrief sees silver, gold lands in the live array after it (the saved record
+    // is left as it was), and only mission select runs: it has to send gold.
+    wb(RAM, a::kBestMedals + (uint32_t)level, 2);
+    fire(RS64_HOOK_DEBRIEF_PAD);
     wb(RAM, a::kBestMedals + (uint32_t)level, 3);
-    frames(100);
+    {
+        Regs ms_back{};
+        fire(RS64_HOOK_MISSION_SELECT_INIT, &ms_back);
+        frames(100, RS64_HOOK_MISSION_SELECT_TICK);
+    }
 
     const std::string pilot = slurp(g_data_dir + "pilot_0.json");
     auto has = [&](int64_t id) { return pilot.find(std::to_string(id)) != std::string::npos; };
@@ -359,6 +412,17 @@ int main(int argc, char** argv) {
     expect(!d::kMissionPickup[level] || has(d::location_id(level, d::kSlotPickup)), "pickup check recorded");
     expect(pilot.find("\"unsent\": []") != std::string::npos, "nothing left unsent");
     std::fprintf(stderr, "last message: %s\n", text("ap_last").c_str());
+    {
+        // Items that arrive back at mission select after the mission (the checks just sent hold this world's own
+        // items) show on its status line.
+        const size_t from = g_status_lines.size();
+        frames(400, RS64_HOOK_MISSION_SELECT_TICK);
+        std::string seen;
+        for (size_t i = from; i < g_status_lines.size(); ++i) seen += "[" + g_status_lines[i] + "]";
+        std::fprintf(stderr, "status lines after the mission: %s\n", seen.c_str());
+        expect(seen.find("[FOUND ") != std::string::npos || seen.find(" FROM ") != std::string::npos,
+               "items received at mission select show on its status line");
+    }
 
     // Reconnect: the item list must not grow (resync is skipped).
     const size_t items_before = std::count(pilot.begin(), pilot.end(), ',');

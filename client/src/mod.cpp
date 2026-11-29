@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <deque>
 #include <set>
 #include <string>
@@ -136,7 +137,9 @@ struct Session {
     uint8_t lives_seen = 0;
     float hull_seen = 0.0f;        // player 1's hull last frame: a drop to 0 is a death (DeathLink out)
     int filler_cool = 0;
-    int message_cool = 0;
+    float message_next = 0.0f;     // mission_seconds() when the next subtitle may start
+    bool subs_forced = false;      // the client cleared DISABLE_SUBTITLES for its own messages
+    float subs_until = 0.0f;       // mission_seconds() when the player's setting goes back
     int deathlink_grace = 0;
     std::deque<std::string> deathlinks;
     float regen_next = 0.0f;       // mission_seconds() of the next +1 secondary
@@ -148,6 +151,10 @@ struct Session {
     uint32_t medal_buf = 0;
     uint32_t medal_saved_ptr = 0;
     std::deque<std::string> mission_messages;
+    // Messages outside missions: shown one at a time on the mission select and hangar status line.
+    std::deque<std::string> menu_feed;
+    bool feed_showing = false;
+    std::chrono::steady_clock::time_point feed_until;
     std::string last_message;
 } S;
 
@@ -160,7 +167,7 @@ std::string item_name(int64_t id) {
     for (int i = 0; i < d::kShipCount; ++i) if (d::ship_item(i) == id) return d::kShipNames[i];
     for (int i = 0; i < d::kUpgradeCount; ++i) if (d::upgrade_item(9 + i) == id) return d::kUpgradeNames[i];
     for (const auto& f : d::kFiller) if (d::filler_item(f.index) == id) return f.name;
-    if (id == d::extra_item(d::kExtraReplenishingSecondaries)) return "Replenishing Secondaries";
+    if (id == d::extra_item(d::kExtraReplenishingSecondaries)) return "Self-Replenishing Secondary Ammo Upgrade";
     for (int i = 0; i < d::kMissionCount; ++i)
         if (d::leniency_item(i) == id) return std::string(d::kMissionNames[i]) + " Medal Leniency";
     return "Unknown item";
@@ -190,8 +197,46 @@ void rebuild_state() {
 void message(const std::string& text) {
     const std::string t = menu_text(text, 60);
     S.last_message = t;
-    if (S.in_mission) S.mission_messages.push_back(t);
+    if (S.in_mission) {
+        S.mission_messages.push_back(t);
+    } else {
+        S.menu_feed.push_back(t);
+        while (S.menu_feed.size() > 8) S.menu_feed.pop_front();
+    }
     logf("%s", text.c_str());
+}
+
+// The status line on mission select and in the hangar: the menu feed, one message for 3 s each, before the screen's
+// own text (a lock reason still blocks the confirm either way).
+std::string status_line(const std::string& own) {
+    const auto now = std::chrono::steady_clock::now();
+    if (S.feed_showing && now >= S.feed_until) {
+        if (!S.menu_feed.empty()) S.menu_feed.pop_front();
+        S.feed_showing = false;
+    }
+    if (!S.feed_showing && !S.menu_feed.empty()) {
+        S.feed_showing = true;
+        S.feed_until = now + std::chrono::seconds(3);
+    }
+    return S.feed_showing ? S.menu_feed.front() : own;
+}
+
+// The client's messages are subtitles, which a new pilot has turned off: turn them on while one is due, then put the
+// player's setting back (a game voice line starting in that window shows its subtitle too).
+void force_subtitles(uint8_t* rdram, float until) {
+    const uint32_t opts = rw(rdram, a::kSoundOptions);
+    if (opts & a::kDisableSubtitles) {
+        ww(rdram, a::kSoundOptions, opts & ~a::kDisableSubtitles);
+        S.subs_forced = true;
+    }
+    if (S.subs_forced) S.subs_until = std::max(S.subs_until, until);
+}
+
+void restore_subtitles(uint8_t* rdram) {
+    if (!S.subs_forced) return;
+    ww(rdram, a::kSoundOptions, rw(rdram, a::kSoundOptions) | a::kDisableSubtitles);
+    S.subs_forced = false;
+    S.subs_until = 0.0f;
 }
 
 void save_file() {
@@ -301,6 +346,16 @@ void scan_medals(const uint8_t* rdram, int level) {
     for (int t = 1; t <= medal; ++t) queue_location(d::location_id(level, t));
 }
 
+// Every level's medals, about twice a second. The debrief's own scan can run before its medal is final, so this
+// catches the rest: from the main menu (MENU_FRAME), mission select and the hangar (MENU_FRAME doesn't run on those
+// two screens). force skips the wait.
+void scan_all_medals(const uint8_t* rdram, bool force = false) {
+    if (!force && --S.medal_scan_cool > 0) return;
+    S.medal_scan_cool = 30;
+    for (int lv = 0; lv < d::kMissionCount; ++lv) scan_medals(rdram, lv);
+    save_file();
+}
+
 // ---- network events --------------------------------------------------------------------------------------------
 
 void bind_or_verify(const uint8_t* rdram, const ConnectedInfo& info) {
@@ -382,7 +437,9 @@ void on_items(const std::vector<ReceivedItem>& items) {
         }
         S.file.items.push_back(it.item);
         if (filler_of(it.item)) S.file.filler_queue.push_back(it.item);
-        message("Received " + item_name(it.item) + " from " + it.sender);
+        // Short enough for the 39-character menu status line.
+        const std::string name = item_name(it.item);
+        message(it.sender == S.file.slot_name ? "Found " + name : it.sender == "Server" ? name : name + " from " + it.sender);
         S.dirty = true;
     }
     rebuild_state();
@@ -442,9 +499,9 @@ uint32_t derived_cheats(uint32_t cheats) {
 
 void enforce_menus(uint8_t* rdram) {
     const uint32_t acct = a::account(S.pilot_slot);
-    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. The game plays the
-    // ending and the end credits after Calamari only while Calamari is the pilot's furthest mission (15): keep them
-    // as the victory screen with goal calamari, skip them with goal missions, where Calamari is one mission of many.
+    // SELECT LEVEL lists campaign missions up to min(this, 15), so 15 and 16 list the same. With goal missions the
+    // pilot is also saved as past Calamari, matching kSessionProgress (on_frame), so a reload doesn't bring the
+    // ending back.
     wb(rdram, acct + a::kAcctCurrentLevel, S.goal == 1 ? 16 : 15);
     ww(rdram, acct + a::kAcctUnlockWord, derived_unlocks(rw(rdram, acct + a::kAcctUnlockWord)));
     ww(rdram, a::kSettingsWord, derived_unlocks(rw(rdram, a::kSettingsWord)));
@@ -472,6 +529,7 @@ void show_status(uint8_t* rdram, void* ctx, uint32_t slot, int y, const std::str
     wb(rdram, S.status_buf + (uint32_t)t.size(), 0);
     call(rdram, ctx, a::kFnSetFontTextSlot, {2u, S.status_buf, slot, (uint32_t)-0x100}, {(uint32_t)y});
     call(rdram, ctx, a::kFnSetFontSlotAlpha, {2u, slot, t.empty() ? 0u : 0xFFu});
+    logf("status line %u: \"%s\"", slot, t.c_str());
     *shown = text;
 }
 
@@ -502,6 +560,14 @@ void restore_medal_table(uint8_t* rdram);
 
 int on_frame(uint32_t, uint8_t* rdram, void*, void*) {
     pump(rdram);
+    if (active()) {
+        // The client clears the campaign's medal-unlock bits every menu frame, so with all-bronze the debrief would
+        // count that unlock as new each time and roll the medal ceremony and credits after every mission: never.
+        wb(rdram, a::kMedalCeremony, 0);
+        // Goal missions: Calamari is one mission of many, so its ending and credits never play (they do on a first
+        // win while this progress is under 16). This hook also runs during the debrief, before mainGameLoop reads it.
+        if (S.goal == 1 && rb(rdram, a::kSessionProgress) < 16) wb(rdram, a::kSessionProgress, 16);
+    }
     return RS64_HOOK_CONTINUE;
 }
 
@@ -513,20 +579,19 @@ int on_menu_frame(uint32_t, uint8_t* rdram, void*, void*) {
         apply_leniency(rdram, S.leniency_pending);
         S.leniency_pending = -1;
     }
-    if (--S.medal_scan_cool <= 0) {
-        S.medal_scan_cool = 30;
-        for (int lv = 0; lv < d::kMissionCount; ++lv) scan_medals(rdram, lv);
-        save_file();
-    }
+    scan_all_medals(rdram);
     return RS64_HOOK_CONTINUE;
 }
 
 int on_mission_init(uint32_t, uint8_t* rdram, void*, void*) {
     restore_medal_table(rdram);
+    restore_subtitles(rdram);
     S.level = rb(rdram, a::kCurrentLevel);
     S.in_mission = false;
     S.pending_complete = false;
     S.mission_messages.clear();
+    S.menu_feed.clear();  // the mission has its own subtitles from here
+    S.feed_showing = false;
     if (active()) {
         enforce_menus(rdram);
         if (owned_level(S.level)) S.last_played = S.level;
@@ -544,6 +609,7 @@ int on_mission_ready(uint32_t, uint8_t* rdram, void*, void*) {
     S.deathlink_grace = 0;
     S.regen_next = g_api->mission_seconds() + d::kRegenSeconds;
     S.invincible_until = 0.0f;
+    S.message_next = 0.0f;
     return RS64_HOOK_CONTINUE;
 }
 
@@ -645,14 +711,23 @@ int on_mission_frame(uint32_t, uint8_t* rdram, void* ctx, void*) {
         S.filler_cool = 30;
     }
 
-    // Messages
-    if (S.message_cool > 0) {
-        --S.message_cool;
-    } else if (!S.mission_messages.empty()) {
-        const std::string line = "message 3 " + S.mission_messages.front();
-        S.mission_messages.pop_front();
-        g_api->run_rule_line(rdram, ctx, line.c_str());
-        S.message_cool = 90;
+    // Messages: a subtitle shows for kMessageSeconds through a carrier voice line, so the next one waits on mission
+    // time (not frames, which run twice as fast with 60 FPS gameplay) until the previous one has finished.
+    constexpr int kMessageSeconds = 3;
+    if (S.subs_forced && S.mission_messages.empty() && now >= S.subs_until) restore_subtitles(rdram);
+    if (!S.mission_messages.empty() && now >= S.message_next) {
+        const std::string line = "message " + std::to_string(kMessageSeconds) + " " + S.mission_messages.front();
+        force_subtitles(rdram, now + kMessageSeconds + 1.5f);
+        const int ran = g_api->run_rule_line(rdram, ctx, line.c_str());
+        if (ran == 0) {
+            S.mission_messages.pop_front();
+            S.message_next = now + kMessageSeconds + 1.0f;
+        } else {
+            restore_subtitles(rdram);
+            logf("subtitle not shown (run_rule_line %d), retrying: %s", ran, S.mission_messages.front().c_str());
+            S.message_next = now + 1.0f;
+            if (ran == -1 || ran == -3) S.mission_messages.pop_front();  // won't ever read: drop it
+        }
     }
     return RS64_HOOK_CONTINUE;
 }
@@ -719,6 +794,11 @@ int on_result_fail(uint32_t, uint8_t*, void*, void*) {
 }
 
 int on_mission_end(uint32_t, uint8_t* rdram, void*, void*) {
+    restore_subtitles(rdram);  // back to the player's setting before the menus save it
+    // Subtitles the mission didn't get to: shown in the menus instead.
+    for (auto& m : S.mission_messages) S.menu_feed.push_back(std::move(m));
+    S.mission_messages.clear();
+    while (S.menu_feed.size() > 8) S.menu_feed.pop_front();
     if (active() && owned_level(S.level) && S.leniency[S.level]) S.leniency_pending = S.level;
     S.invincible_until = 0.0f;
     // Success either through the success request (RESULT_SUCCESS) or a result the level script wrote directly.
@@ -748,6 +828,7 @@ int on_mission_select_init(uint32_t, uint8_t* rdram, void* ctx, void*) {
     S.auto_connect_tried = false;
     if (!active()) return RS64_HOOK_CONTINUE;
     enforce_menus(rdram);
+    scan_all_medals(rdram, true);  // back from the debrief: its medal is final by now
     // a2 = highest level the screen lists (from the pilot's progress as loaded, not the account we rewrite): list up
     // to the furthest owned pass, as the co-op lobby does for its pick. Locked entries in between can't be confirmed.
     const int far = furthest_pass();
@@ -757,7 +838,8 @@ int on_mission_select_init(uint32_t, uint8_t* rdram, void* ctx, void*) {
     return RS64_HOOK_CONTINUE;
 }
 
-// The debrief's continue check runs every debrief frame: by then the medal is decided.
+// The debrief's continue check runs every debrief frame. Its medal isn't always final by then (play: a silver sent
+// only bronze until mission select or the main menu scanned it), so scan_all_medals catches the rest later.
 int on_debrief_pad(uint32_t, uint8_t* rdram, void*, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
     if (S.last_played >= 0) scan_medals(rdram, S.last_played);
@@ -773,6 +855,7 @@ int on_mission_select_fonts(uint32_t, uint8_t*, void* ctx, void*) {
 
 int on_mission_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
+    scan_all_medals(rdram);
     // Let the cursor reach every listed entry up to the furthest pass.
     if (const int far = furthest_pass(); far >= 0)
         ww(rdram, a::kMsUnlocked, rw(rdram, a::kMsUnlocked) | ((far >= 31) ? 0xFFFFFFFFu : ((2u << far) - 1u)));
@@ -782,7 +865,7 @@ int on_mission_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
         const uint32_t pressed = a::kPressedWords + 4u * rb(rdram, a::kMsPort);
         ww(rdram, pressed, rw(rdram, pressed) & ~a::kButtonsConfirm);
     }
-    std::string line = why ? why : (S.connected ? "" : "AP OFFLINE");
+    const std::string line = status_line(why ? why : (S.connected ? "" : "AP OFFLINE"));
     show_status(rdram, ctx, 2, -0x7C, line, &S.ms_shown);
     return RS64_HOOK_CONTINUE;
 }
@@ -801,6 +884,7 @@ int on_craft_select_init(uint32_t, uint8_t*, void* ctx, void*) {
 
 int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
     if (!active()) return RS64_HOOK_CONTINUE;
+    scan_all_medals(rdram);
     const int level = S.confirmed_level >= 0 ? S.confirmed_level : rb(rdram, a::kCurrentLevel);
     if (level < 0 || level >= d::kMissionCount) return RS64_HOOK_CONTINUE;
     // The carousel stops on the Falcon and the N-1 only when their hangar unlock bytes are set; the N-1's key alone
@@ -817,7 +901,8 @@ int on_craft_select_tick(uint32_t, uint8_t* rdram, void* ctx, void*) {
         const uint32_t pressed = a::kPressedWords + 4u * rb(rdram, a::kHangarPort);
         ww(rdram, pressed, rw(rdram, pressed) & ~a::kButtonsConfirm);
     }
-    show_status(rdram, ctx, 3, -0x70, allowed ? "" : (owned_level(level) ? "NO SHIP FOR THIS MISSION" : "NO MISSION PASS"),
+    show_status(rdram, ctx, 3, -0x70,
+                status_line(allowed ? "" : (owned_level(level) ? "NO SHIP FOR THIS MISSION" : "NO MISSION PASS")),
                 &S.cs_shown);
     return RS64_HOOK_CONTINUE;
 }
@@ -956,6 +1041,7 @@ MOD_EXPORT void rs64_mod_init(uint8_t* rdram, void* ctx) {
     g_api->add_text_source("ap_last", text_last, nullptr);
     g_api->add_quit_handler(on_quit, nullptr);
 
-    logf("host API v%u taken, world %s, game \"%s\"", (unsigned)r->r[kA1], d::kWorldVersion, d::kGame);
+    logf("host API v%u taken, world %s, game \"%s\", client built %s %s", (unsigned)r->r[kA1], d::kWorldVersion, d::kGame,
+         __DATE__, __TIME__);
     r->r[kV0] = 0;
 }

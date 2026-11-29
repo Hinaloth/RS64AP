@@ -150,14 +150,15 @@ void Net::run(ConnectConfig cfg, int gen) {
             items_.push_back(std::move(r));
         }
     });
-    // Only messages about items this slot sent or received; the rest of the multiworld's chatter stays out.
+    // Only items this slot found for another player ("<item> to <player>"); items it receives get their own message
+    // from the item handler, and the rest of the multiworld's chatter stays out.
     const std::function<void(const APClient::PrintJSONArgs&)> on_print = [ap, this, gen](const APClient::PrintJSONArgs& args) {
-        if (args.type != "ItemSend" || !args.item) return;
+        if (args.type != "ItemSend" || !args.item || !args.receiving) return;
         const int me = ap->get_player_number();
-        const bool mine = args.item->player == me || (args.receiving && *args.receiving == me);
-        if (!mine) return;
+        if (args.item->player != me || *args.receiving == me) return;
+        const std::string item = ap->get_item_name(args.item->item, ap->get_player_game(*args.receiving));
         std::lock_guard<std::mutex> lk(mu_);
-        if (current(gen)) messages_.push_back(ap->render_json(args.data, APClient::RenderFormat::TEXT));
+        if (current(gen)) messages_.push_back(item + " to " + ap->get_player_alias(*args.receiving));
     };
     ap->set_print_json_handler(on_print);
     ap->set_bounced_handler([ap, this, gen](const nlohmann::json& cmd) {

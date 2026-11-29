@@ -138,8 +138,8 @@ class TestShipLogicAny(RS64TestBase):
 class TestNewItems(RS64TestBase):
     def test_replenishing_in_pool_and_useful(self) -> None:
         names = [i.name for i in self.multiworld.itempool if i.player == self.player]
-        self.assertEqual(names.count("Replenishing Secondaries"), 1)
-        self.assertEqual(self.world.create_item("Replenishing Secondaries").classification, ItemClassification.useful)
+        self.assertEqual(names.count("Self-Replenishing Secondary Ammo Upgrade"), 1)
+        self.assertEqual(self.world.create_item("Self-Replenishing Secondary Ammo Upgrade").classification, ItemClassification.useful)
 
     def test_every_leniency_once_at_default(self) -> None:
         names = [i.name for i in self.multiworld.itempool if i.player == self.player]
